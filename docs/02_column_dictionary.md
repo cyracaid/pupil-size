@@ -15,12 +15,13 @@ The tables, and how they relate:
 
 ```
 .trk ──trk2csv──> 02_samples/*.csv ──csv2kretmat + example_kret_pipeline──> 04_pupil/
-                        │                                                       04_all_segments.csv (16 cols)
-                        └──ymtcEventTable──> 05_markers/05_<sub>_markers.csv (18 cols)
+.trk ──exportEvents──> 03_events/<sub>_events.csv
+                               + TrialOrder-HK/*.xlsx
+                               └── ymtcEventTable ──> 05_markers/05_<sub>_markers.csv (18 cols)
                                                     │
                                                     ├── ymtcTrialWide ──> 05_all_trials_wide.csv (14 cols)
                                                     ├── ymtcTimingCheck ─> 05_all_timing_check.csv (7 cols)
-                                                    └── ymtcMergeResults ─> 06_merged/06_all_merged.csv (69 cols)
+                                                    └── ymtcMergeResults (+ 04_all_segments.csv) ─> 06_merged/06_all_merged.csv (69 cols)
 ```
 
 ---

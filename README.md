@@ -1,6 +1,6 @@
 # pupil-size · YMTC
 
-Turn MRC eye-tracker logs into one analysis table: `.trk` -> per-sample CSV -> event markers -> pupil metrics -> merged table.
+Convert MRC eye-tracker `.trk` logs into sample CSVs, event timelines, and YMTC marker tables.
 
 The documentation site is trilingual; this README is English only.
 
@@ -9,22 +9,22 @@ The documentation site is trilingual; this README is English only.
 
 ## The pipeline in one picture
 
+```text
+01_raw_trk/*.trk
+  |-- trk2csv_batch --> 02_samples/*.csv          one row per sample
+  |
+  +-- exportEvents --> 03_events/*_events.csv    one row per event
+                            |
+                            +-- ymtcEventTable + TrialOrder-HK/*.xlsx
+                                     |
+                                     v
+                               05_markers/       one row per marker (18 columns)
 ```
-01_raw_trk/*.trk                eye-tracker logs (names keep the recording date)
-        |  trk2csv_batch                      |  exportEvents
-        v                                     v
-02_samples/*.csv                03_events/<sub>_events.csv   one row per event
-        |                                     |  ymtcEventTable (+ TrialOrder-HK/*.xlsx)
-        |  csv2kretmat                        v
-        v                            05_markers/   one row per marker, in task order (18 columns)
-04_pupil/  Kret pipeline                      |
-   04_all_segments.csv and friends            |
-        |                                     |
-        +------------------+------------------+
-                           |  ymtcMergeResults
-                           v
-06_merged/06_all_merged.csv     one row per marker + four segments of pupil stats (69 columns)
-```
+
+The study-side analysis scripts are distributed with the research data.
+They produce `04_pupil/04_all_segments.csv` from the sample CSVs and merge the
+pupil metrics with the marker tables into `06_merged/06_all_merged.csv` (69 columns).
+See [where each analysis script lives](docs/04_our_code.md).
 
 ## What this branch adds to upstream
 
@@ -40,17 +40,42 @@ The column dictionary is the page to start with if you need to know what a numbe
 
 ## Quick start
 
+Use **MATLAB R2019b or newer** for the steps below. These conversion and marker
+scripts require only base MATLAB.
+
+Start in the repository root. Put one YMTC recording, for example
+`sub001_recording.trk`, in `01_raw_trk/`. Put all 20 trial-order workbooks
+(`TrialOrder1Run1.xlsx` through `TrialOrder5Run4.xlsx`, covering all five orders
+and four runs) in `TrialOrder-HK/`. The example configures these paths
+explicitly so all inputs and outputs sit under the same project folder.
+
+Copy `code/ymtc/ymtc_config.template.m` to `code/ymtc/ymtc_config.m`, or edit
+your existing local config. Inside the function, set:
+
 ```matlab
-cd code/ymtc
-E = exportEvents('01_raw_trk');          % .trk -> 03_events/*_events.csv (one row per event)
-T = ymtcEventTable('sub001');            % marker table for one subject
-S = ymtcEventTableBatch;                 % every subject, plus a summary
-R = ymtcRunCheck;                        % is every run really 21 trials?
+C.root     = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+C.eventDir = fullfile(C.root, '03_events');
+C.outDir   = fullfile(C.root, '05_markers');
+C.orderDir = fullfile(C.root, 'TrialOrder-HK');
+C.qcDir    = fullfile(C.root, '07_checks');
 ```
 
-Paths are configured in `ymtcConfig.m` (relative to the project root, so the commands above
-are relative to it too); copy `ymtc_config.template.m` to `ymtc_config.m` (git-ignored) to
-point at data that lives elsewhere.
+Then run these commands from the repository root, replacing the recording
+filename and participant ID with yours:
+
+```matlab
+addpath(fullfile(pwd, 'code', 'ymtc'))
+C = ymtcConfig();
+trkFile = fullfile(C.root, '01_raw_trk', 'sub001_recording.trk');
+trk2csv(trkFile, 'OutFolder', fullfile(C.root, '02_samples'));
+exportEvents(trkFile);
+T = ymtcEventTable('sub001');
+```
+
+The expected outputs are `02_samples/sub001_recording.csv`,
+`03_events/sub001_events.csv`, and `05_markers/05_sub001_markers.csv`.
+The marker CSV has 18 columns. See the [column dictionary](docs/02_column_dictionary.md)
+for their meanings.
 
 ---
 
