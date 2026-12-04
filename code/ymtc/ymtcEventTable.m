@@ -52,9 +52,14 @@ if ~isfolder(outDir), mkdir(outDir); end
 E = readtable(evFile, 'TextType', 'string');
 assert(height(E) > 0, '%s has no event markers in the trk file.', subId);
 
-cueIdx  = find(E.event == "CueStart");
-stimIdx = find(E.event == "StimuliStart");
-nTrial  = min(numel(cueIdx), numel(stimIdx));
+[cueIdx, stimIdx] = ymtcTrialMarkers(E.event, E.time_ms);
+nTrial = numel(cueIdx);
+assert(nTrial > 0, 'YMTC:NoCues', '%s has no CueStart markers.', subId);
+paired = ~isnan(stimIdx);
+if any(~paired)
+    warning('YMTC:MissingStimulus', '%s: missing StimuliStart for trial(s) %s.', ...
+        subId, strjoin(string(find(~paired)), ', '));
+end
 
 %% 3. Load the 5 x 4 trial orders
 orders = cell(5, 4);
@@ -65,23 +70,33 @@ for o = 1:5
 end
 
 %% 4. Choose the order: compare countdown length (StimuliStart - CueStart - 1 s cue)
-dur = (E.time_ms(stimIdx(1:nTrial)) - E.time_ms(cueIdx(1:nTrial))) / 1000 - 1;
-err = zeros(5, 1);
-for o = 1:5
-    for r = 1:floor(nTrial / 21)
-        d = dur((r-1)*21 + (1:21));
-        expected = cellfun(@(x) x.dur(2), orders{o, r}.trials(:));   % countdown row duration
-        err(o) = err(o) + mean(abs(d - expected));
-    end
-end
-[errSorted, rank] = sort(err);
+dur = NaN(nTrial, 1);
+dur(paired) = (E.time_ms(stimIdx(paired)) - E.time_ms(cueIdx(paired))) / 1000 - 1;
 if options.Order == 0
+    assert(any(paired), 'YMTC:NoOrderEvidence', ...
+        '%s has no paired stimulus markers. Verify the task order and pass Order explicitly.', subId);
+    err = zeros(5, 1);
+    for o = 1:5
+        for r = 1:(nTrial / 21)
+            d = dur((r-1)*21 + (1:21));
+            valid = ~isnan(d);
+            if any(valid)
+                expected = cellfun(@(x) x.dur(2), orders{o, r}.trials(:));
+                err(o) = err(o) + mean(abs(d(valid) - expected(valid)));
+            end
+        end
+    end
+    [errSorted, rank] = sort(err);
+    assert(errSorted(1) < errSorted(2), 'YMTC:AmbiguousOrder', ...
+        '%s has tied task orders. Verify the task order and pass Order explicitly.', subId);
     order = rank(1);
+    fprintf('%s: order %d (mean error summed over runs %.2f s; next best %.2f s)\n', ...
+        subId, order, errSorted(1), errSorted(2));
 else
+    assert(ismember(options.Order, 1:5), 'YMTC:InvalidOrder', 'Order must be 0 through 5.');
     order = options.Order;
+    fprintf('%s: using explicit order %d\n', subId, order);
 end
-fprintf('%s: order %d (mean error summed over runs %.2f s; next best %.2f s)\n', ...
-    subId, order, err(order), errSorted(2));
 
 %% 5. Walk through the markers in time order and write rows
 trkNames = ["CueStart" "CueFinish" "StimuliStart" "WhitenoiseStart1" "RatingStart"];
@@ -100,7 +115,6 @@ for i = 1:height(E)
 
     if ev ~= "CueStart", continue, end          % trial blocks are written at CueStart
     trial = trial + 1;
-    if trial > nTrial, break, end
     run = ceil(trial / 21);  k = trial - (run-1)*21;
     tr  = orders{order, run}.trials{k};          % names/onsets/durations of this trial
     cueTime = E.time_ms(i);
@@ -122,12 +136,19 @@ for i = 1:height(E)
 
     % trk markers that belong to this trial: from this CueStart to the next one
     if trial < numel(cueIdx), lastRow = cueIdx(trial+1) - 1; else, lastRow = height(E); end
+    nextRun = find(E.event(i+1:lastRow) == "BurnInStart", 1);
+    if ~isempty(nextRun), lastRow = i + nextRun - 1; end
     block = E(i:lastRow, :);
     % a RatingStart after the trial's last marker belongs to this trial too
 
     for m = 1:numel(tr.names)                    % m = 1 Onset, 2 countdown, 3 Outcome, 4 WhiteNoise, 5 Rating
-        j = find(block.event == trkNames(m), 1); % first matching trk marker
-        if isempty(j), tms = NaN; else, tms = block.time_ms(j); end
+        if m == 3
+            tms = NaN;
+            if paired(trial), tms = E.time_ms(stimIdx(trial)); end
+        else
+            j = find(block.event == trkNames(m), 1);
+            if isempty(j), tms = NaN; else, tms = block.time_ms(j); end
+        end
         rows(end+1, :) = {subId, order, run, trial, k, tr.names(m), trkNames(m), tms, ...
             (tms - cueTime)/1000, tr.onset(m) - tr.onset(1), ...
             (tms - cueTime)/1000 - (tr.onset(m) - tr.onset(1)), tr.dur(m), ...
