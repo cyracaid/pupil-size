@@ -44,6 +44,12 @@ The flag-only rule is large too: `preOutcome` is mostly missing in **227/504 (45
 Those trials stay in the table with `PreOutcomeMostlyMissing = true`; their preOutcome value
 should not be used as a GLM modulator.
 
+Check the flag on the `preOutcome` rows of `04_all_trials_qc.csv`. Older merged exports
+may show `0` for flagged trials because the lab-local merge script read the flag from
+`countdown` rows. After updating the local script, regenerate the merged export and
+verify the flag against the source QC table. A trial with no `preOutcome` row should
+have `NaN` for this flag in the merged table.
+
 ## 3. Does the threshold matter?
 
 Measured 2026-11-06 by running the same rule at 60%:
